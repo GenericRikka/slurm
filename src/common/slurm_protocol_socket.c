@@ -544,6 +544,24 @@ ready:
 extern int slurm_init_msg_engine(slurm_addr_t *addr, bool quiet)
 {
 	int rc;
+	#if defined(__FreeBSD__)
+	    /*
+	     * FreeBSD requires the sa_len field to be set correctly in
+	     * struct sockaddr_in / sockaddr_in6 before calling bind().
+	     * If unset, bind() may fail with EINVAL.
+	     */
+	    if (addr->ss_family == AF_INET) {
+	        ((struct sockaddr_in *)addr)->sin_len = sizeof(struct sockaddr_in);
+	    } else if (addr->ss_family == AF_INET6) {
+	        ((struct sockaddr_in6 *)addr)->sin6_len = sizeof(struct sockaddr_in6);
+	    }
+	
+	    /* Track the correct length for bind() */
+	    socklen_t bind_len = (addr->ss_family == AF_INET6)
+	        ? sizeof(struct sockaddr_in6)
+	        : sizeof(struct sockaddr_in);
+	#endif
+	
 	int fd;
 	int log_lvl = LOG_LEVEL_ERROR;
 	const int one = 1;
@@ -564,7 +582,11 @@ extern int slurm_init_msg_engine(slurm_addr_t *addr, bool quiet)
 		goto error;
 	}
 
-	rc = bind(fd, (struct sockaddr const *) addr, sizeof(*addr));
+	#if defined(__FreeBSD__)
+	    rc = bind(fd, (struct sockaddr const *) addr, bind_len);
+	#else
+	    rc = bind(fd, (struct sockaddr const *) addr, sizeof(*addr));
+	#endif
 	if (rc < 0) {
 		format_print(log_lvl, "Error binding slurm stream socket: %m");
 		goto error;
